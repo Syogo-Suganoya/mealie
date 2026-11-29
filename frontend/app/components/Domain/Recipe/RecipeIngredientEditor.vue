@@ -55,7 +55,7 @@
               auto-select-first
               hide-details
               density="compact"
-              :style="$vuetify.display.mdAndDown ? '' : 'flex: 4 0 50px;'"
+              :style="$vuetify.display.mdAndDown ? '' : 'flex: 6 0 50px;'"
               variant="filled"
               return-object
               :items="filteredUnits"
@@ -173,7 +173,7 @@
               v-model="model.note"
               hide-details
               density="compact"
-              :style="$vuetify.display.mdAndDown ? '' : 'flex: 7 0 50px;'"
+              :style="$vuetify.display.mdAndDown ? '' : 'flex: 5 0 50px;'"
               variant="filled"
               :placeholder="$t('recipe.notes')"
               class=""
