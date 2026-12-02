@@ -375,7 +375,7 @@ class QueryFilterBuilder:
         If you need to order on a custom column expression (e.g. a computed property), you can supply column aliases
         """
         relationships: RelationshipChain = []
-        _, order_attr = cls.get_model_and_model_attr_from_attr_string(
+        attr_model, order_attr = cls.get_model_and_model_attr_from_attr_string(
             attr_string, model, collect_relationships=relationships
         )
 
@@ -383,11 +383,25 @@ class QueryFilterBuilder:
             # aliases are already expressed on the base model, so there is nothing left to traverse
             return cls._transform_model_attr(column_alias, column_alias.type)
 
-        order_attr = cls._transform_model_attr(order_attr, order_attr.type)
+        order_attr = cls._get_sortable_attr(order_attr, attr_model)
         if not relationships:
             return order_attr
 
         return cls._aggregate_over_relationships(order_attr, relationships, model, descending=descending)
+
+    @classmethod
+    def _get_sortable_attr(cls, model_attr: InstrumentedAttribute, model: type[SqlAlchemyBase]) -> sa.ColumnElement:
+        """
+        Order by the normalized copy of a column if the model has one (e.g. `name_normalized` for `name`), so accented
+        letters sort next to their base letter instead of after "z".
+        """
+        sortable_attr = cls._transform_model_attr(model_attr, model_attr.type)
+        normalized_attr = getattr(model, f"{model_attr.key}_normalized", None)
+        if normalized_attr is None:
+            return sortable_attr
+
+        # the normalized value is empty for text that can't be transliterated (e.g. only emoji)
+        return sa.func.coalesce(sa.func.nullif(normalized_attr, ""), sortable_attr)
 
     @staticmethod
     def _wrap_in_relationships(element: sa.ColumnElement, relationships: RelationshipChain) -> sa.ColumnElement:

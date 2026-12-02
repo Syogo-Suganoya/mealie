@@ -1936,6 +1936,30 @@ def test_pagination_order_by_to_many_field_page_is_not_short(unique_user: TestUs
     [OrderDirection.asc, OrderDirection.desc],
     ids=["order_ascending", "order_descending"],
 )
+def test_pagination_order_by_name_sorts_accents_with_base_letter(
+    unique_user_fn_scoped: TestUser, order_direction: OrderDirection
+):
+    """https://github.com/mealie-recipes/mealie/issues/6853"""
+    user = unique_user_fn_scoped
+    # "🍕" has no normalized form, so it keeps sorting by its raw name
+    names = ["apfel", "Äpfel Kuchen", "Éclair", "Fisch", "Überbackenes", "XXX", "🍕"]
+    for name in random.sample(names, len(names)):
+        user.repos.recipes.create(
+            RecipeDraft(user_id=user.user_id, group_id=user.group_id, name=name, slug=random_string())
+        )
+        user.repos.ingredient_foods.create(IngredientFoodSave(group_id=user.group_id, name=name))
+
+    query = PaginationQuery(page=1, per_page=-1, order_by="name", order_direction=order_direction)
+    expected = names if order_direction is OrderDirection.asc else names[::-1]
+    assert [recipe.name for recipe in user.repos.recipes.page_all(query).items] == expected
+    assert [food.name for food in user.repos.ingredient_foods.page_all(query).items] == expected
+
+
+@pytest.mark.parametrize(
+    "order_direction",
+    [OrderDirection.asc, OrderDirection.desc],
+    ids=["order_ascending", "order_descending"],
+)
 def test_pagination_order_by_to_many_field(unique_user: TestUser, order_direction: OrderDirection):
     """https://github.com/mealie-recipes/mealie/issues/8302"""
     database = unique_user.repos
