@@ -2733,3 +2733,48 @@ def test_create_json_ld_persists_tools(
     recipe = api_client.get(api_routes.recipes_slug(response.json()), headers=unique_user.token)
     assert recipe.status_code == 200
     assert [tool["name"] for tool in recipe.json()["tools"]] == ["Equipment 1"]
+
+
+def test_duplicate_keeps_step_ingredient_links(api_client: TestClient, unique_user: TestUser):
+    recipe_name = random_string(10)
+    response = api_client.post(api_routes.recipes, json={"name": recipe_name}, headers=unique_user.token)
+    assert response.status_code == 201
+    slug = response.json()
+
+    response = api_client.get(api_routes.recipes_slug(slug), headers=unique_user.token)
+    recipe = response.json()
+    ingredient_ids = [str(uuid4()), str(uuid4())]
+    recipe["recipeIngredient"] = [
+        {"note": "flour", "referenceId": ingredient_ids[0]},
+        {"note": "sugar", "referenceId": ingredient_ids[1]},
+    ]
+    recipe["recipeInstructions"] = [
+        {
+            "text": "mix",
+            "ingredientReferences": [{"referenceId": ingredient_ids[0]}, {"referenceId": ingredient_ids[1]}],
+        },
+        {"text": "bake", "ingredientReferences": [{"referenceId": ingredient_ids[1]}]},
+    ]
+    response = api_client.put(api_routes.recipes_slug(slug), json=recipe, headers=unique_user.token)
+    assert response.status_code == 200
+
+    response = api_client.post(api_routes.recipes_slug_duplicate(slug), json={}, headers=unique_user.token)
+    assert response.status_code == 201
+    response = api_client.get(api_routes.recipes_slug(response.json()["slug"]), headers=unique_user.token)
+    duplicate = response.json()
+
+    # every step must point at the copy's own ingredients, in the same order as the original
+    dup_ids = [i["referenceId"] for i in duplicate["recipeIngredient"]]
+    assert set(dup_ids).isdisjoint(ingredient_ids)
+    assert [[r["referenceId"] for r in s["ingredientReferences"]] for s in duplicate["recipeInstructions"]] == [
+        [dup_ids[0], dup_ids[1]],
+        [dup_ids[1]],
+    ]
+
+    # the original recipe keeps its own links
+    response = api_client.get(api_routes.recipes_slug(slug), headers=unique_user.token)
+    original = response.json()
+    assert [[r["referenceId"] for r in s["ingredientReferences"]] for s in original["recipeInstructions"]] == [
+        ingredient_ids,
+        [ingredient_ids[1]],
+    ]
