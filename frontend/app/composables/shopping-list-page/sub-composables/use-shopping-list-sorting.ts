@@ -89,13 +89,9 @@ export function useShoppingListSorting() {
         return;
       }
 
-      if (item.labelId) {
-        if (item.label && item.label.name in items) {
-          items[item.label.name]?.push(item);
-        }
-        else if (item.label) {
-          items[item.label.name] = [item];
-        }
+      // an item can have the ID of a label that no longer exists, so check the label itself
+      if (item.label) {
+        (items[item.label.name] ??= []).push(item);
       }
       else {
         noLabel.push(item);
