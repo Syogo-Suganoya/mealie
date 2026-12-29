@@ -4,7 +4,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.exc import NoResultFound
 
-from mealie.db.models.recipe.ingredient import IngredientFoodSubstitutionModel
+from mealie.db.models.recipe.ingredient import IngredientFoodSubstitutionModel, RecipeIngredientModel
 from mealie.schema.household.group_shopping_list import ShoppingListItemCreate, ShoppingListSave
 from mealie.schema.recipe.recipe import RecipeDraft, RecipeOut
 from mealie.schema.recipe.recipe_ingredient import (
@@ -239,6 +239,66 @@ def test_food_delete_leaves_no_orphaned_substitutions(unique_user: TestUser):
     assert count_edges_touching(unique_user, doomed.id) == 0
     assert substitution_pairs(unique_user, referrer.id) == set()
     assert substitution_pairs(unique_user, substitute.id) == set()
+
+
+@pytest.mark.parametrize("bulk", [False, True])
+def test_food_delete_moves_name_to_notes(unique_user: TestUser, h2_user: TestUser, bulk: bool):
+    """https://github.com/mealie-recipes/mealie/issues/7711"""
+    foods = unique_user.repos.ingredient_foods
+    food, other_food = (
+        foods.create(IngredientFoodSave(name=random_string(10), group_id=unique_user.group_id)) for _ in range(2)
+    )
+
+    recipes: list[tuple[TestUser, RecipeOut]] = []
+    list_item_ids: list[tuple[TestUser, list[UUID]]] = []
+    # the food belongs to the group, so each household can use it
+    for user in (unique_user, h2_user):
+        recipe = user.repos.recipes.create(
+            RecipeDraft(
+                name=random_string(10),
+                user_id=user.user_id,
+                group_id=UUID(user.group_id),
+                recipe_ingredient=[
+                    RecipeIngredient(note=None, food=food),
+                    RecipeIngredient(note="chopped", food=food),
+                    RecipeIngredient(note="chopped", food=other_food),
+                ],
+            )
+        )
+        recipes.append((user, recipe))
+
+        shopping_list = user.repos.group_shopping_lists.create(
+            ShoppingListSave(name=random_string(10), group_id=user.group_id, user_id=user.user_id)
+        )
+        items = user.repos.group_shopping_list_item.create_many(
+            [
+                ShoppingListItemCreate(shopping_list_id=shopping_list.id, note=note, food_id=item_food.id)
+                for note, item_food in ((None, food), ("chopped", food), ("chopped", other_food))
+            ]
+        )
+        list_item_ids.append((user, [item.id for item in items]))
+
+    if bulk:
+        foods.delete_many([food.id])
+    else:
+        foods.delete(food.id)
+
+    expected = [(food.name, None), (f"{food.name} chopped", None), ("chopped", other_food.id)]
+
+    for user, recipe in recipes:
+        updated_recipe = user.repos.recipes.get_one(recipe.slug)
+        assert updated_recipe
+        ingredients = updated_recipe.recipe_ingredient
+        assert [(ing.note, ing.food.id if ing.food else None) for ing in ingredients] == expected
+
+    for user, item_ids in list_item_ids:
+        updated_items = [user.repos.group_shopping_list_item.get_one(item_id) for item_id in item_ids]
+        assert [(item.note, item.food_id) for item in updated_items if item] == expected
+
+    # the recipe search reads the normalized note
+    stmt = sa.select(RecipeIngredientModel.note_normalized).where(RecipeIngredientModel.recipe_id == recipes[0][1].id)
+    normalized_notes = unique_user.repos.session.execute(stmt).scalars().all()
+    assert RecipeIngredientModel.normalize(food.name) in normalized_notes
 
 
 def create_recipe_with_ingredient(

@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 from pydantic import UUID4
 from sqlalchemy import func, select, update
@@ -46,6 +46,33 @@ class RepositoryFood(GroupRepositoryGeneric[IngredientFoodOut, IngredientFoodMod
             .filter_by(**self._filter_builder())
         )
         return self.session.execute(stmt).scalars().all()
+
+    def _move_names_to_notes(self, foods: Sequence[IngredientFoodModel]) -> None:
+        """
+        Puts the name of each food in the notes of the recipe ingredients and shopping list items that use it.
+
+        Without this, the delete leaves these rows empty, or violates the foreign key of the shopping list items.
+        This does not commit, so the caller can delete the foods in the same transaction.
+        """
+
+        names = {food.id: food.name for food in foods}
+
+        # a food belongs to the group, so these queries include the rows of all of its households
+        for model in (RecipeIngredientModel, ShoppingListItem):
+            stmt = select(model).where(model.food_id.in_(names))
+            for row in self.session.execute(stmt).unique().scalars().all():
+                row.note = " ".join(filter(None, [names[row.food_id], row.note]))
+                row.food = None
+
+    def delete(self, value, match_key: str | None = None) -> IngredientFoodOut:
+        self._move_names_to_notes([self._query_one(value, match_key)])
+        return super().delete(value, match_key)
+
+    def delete_many(self, values: Iterable) -> list[IngredientFoodOut]:
+        ids = list(values)
+        stmt = select(self.model).where(self.model.id.in_(ids)).filter_by(**self._filter_builder())
+        self._move_names_to_notes(self.session.execute(stmt).scalars().all())
+        return super().delete_many(ids)
 
     def _merge_substitutions(self, from_model: IngredientFoodModel, to_model: IngredientFoodModel) -> None:
         """
