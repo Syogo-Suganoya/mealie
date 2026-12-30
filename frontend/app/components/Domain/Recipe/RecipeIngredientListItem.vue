@@ -66,6 +66,9 @@ const parsedIng = computed(() => {
   display: block;
   line-height: 1.5;
   word-break: normal;
+  // list item titles do not wrap by default, so a long unit would run out of the column
+  white-space: normal;
+  overflow-wrap: break-word;
 
   .d-inline {
     display: inline;

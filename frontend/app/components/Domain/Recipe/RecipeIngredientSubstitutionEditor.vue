@@ -12,7 +12,7 @@
           item-title="name"
           :placeholder="$t('recipe.choose-substitute-food')"
           :style="$vuetify.display.mdAndDown ? 'flex: 1 1 100%;' : 'flex: 6 0 50px;'"
-          :menu-props="{ attach: menuAttachTarget, maxHeight: '250px' }"
+          :menu-props="{ attach: menuAttachTarget, maxHeight: '250px', maxWidth: '400px', contentClass: 'wrap-menu-items' }"
           density="compact"
           variant="filled"
           clearable
