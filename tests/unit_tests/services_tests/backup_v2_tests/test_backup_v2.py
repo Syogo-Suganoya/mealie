@@ -3,10 +3,12 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from pytest import MonkeyPatch
 from sqlalchemy.orm import Session
 
 import tests.data as test_data
 from mealie.core.config import get_app_settings
+from mealie.core.settings.directories import AppDirectories
 from mealie.db.db_setup import session_context
 from mealie.db.models._model_utils.guid import GUID
 from mealie.db.models.group import Group
@@ -296,3 +298,32 @@ def test_database_restore_data():
 
     finally:
         backup_v2.restore(original_data_backup)
+
+
+def test_copy_data_replaces_directories(tmp_path: Path, monkeypatch: MonkeyPatch):
+    backup_v2 = BackupV2()
+    monkeypatch.setattr(backup_v2, "directories", AppDirectories(tmp_path / "current"))
+    directories = backup_v2.directories
+
+    # "recipes" has old contents, "users" is a link to a different location, and "custom" does not exist
+    stale_file = directories.RECIPE_DATA_DIR / "stale.txt"
+    stale_file.touch()
+    stale_dir = directories.RECIPE_DATA_DIR / "stale"
+    stale_dir.mkdir()
+    linked_dir = tmp_path / "linked"
+    directories.USER_DIR.rename(linked_dir)
+    directories.USER_DIR.symlink_to(linked_dir)
+
+    source = tmp_path / "backup"
+    for name in ("recipes", "users", "custom"):
+        source.joinpath(name, "nested").mkdir(parents=True)
+        source.joinpath(name, "nested", "restored.txt").write_text(name)
+
+    backup_v2._copy_data(source)
+    backup_v2.db_exporter.engine.dispose()
+
+    for name in ("recipes", "users", "custom"):
+        assert directories.DATA_DIR.joinpath(name, "nested", "restored.txt").read_text() == name
+    assert not stale_file.exists()
+    assert not stale_dir.exists()
+    assert directories.USER_DIR.is_symlink()

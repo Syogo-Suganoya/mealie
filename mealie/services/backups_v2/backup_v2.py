@@ -84,8 +84,17 @@ class BackupV2(BaseService):
                 shutil.copyfile(f, self.directories.DATA_DIR / f.name)
                 continue
 
-            shutil.rmtree(self.directories.DATA_DIR / f.name)
-            shutil.copytree(f, self.directories.DATA_DIR / f.name)
+            destination = self.directories.DATA_DIR / f.name
+            destination.mkdir(exist_ok=True)
+
+            # The destination can be a mount point or a symlink, so clear its contents and keep the directory itself
+            for child in destination.iterdir():
+                if child.is_dir() and not child.is_symlink():
+                    shutil.rmtree(child)
+                else:
+                    child.unlink()
+
+            shutil.copytree(f, destination, dirs_exist_ok=True)
 
         # since we copied a new .secret, AppSettings has the wrong secret info
         self.logger.info("invalidating appsettings cache")
