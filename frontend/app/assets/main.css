@@ -57,6 +57,11 @@
   max-width: 100%;
 }
 
+.wrap-menu-items .v-list-item-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .fill-height {
   min-height: 100vh;
 }
