@@ -6,7 +6,7 @@ import { clearPageState } from "~/composables/recipe-page/shared-state";
 import type { NoUndefinedField } from "~/lib/api/types/non-generated";
 import type { Recipe, RecipeIngredient } from "~/lib/api/types/recipe";
 
-const mocks = vi.hoisted(() => ({ updateOne: vi.fn() }));
+const mocks = vi.hoisted(() => ({ getOne: vi.fn(), updateOne: vi.fn() }));
 
 vi.mock("../RecipeIngredients.vue", () => ({ default: { render: () => null } }));
 vi.mock("./RecipePageParts/RecipePageEditorToolbar.vue", () => ({ default: { render: () => null } }));
@@ -25,7 +25,7 @@ vi.mock("~/components/Domain/Recipe/RecipeDialogBulkAdd.vue", () => ({ default: 
 vi.mock("~/components/Domain/Recipe/RecipeNotes.vue", () => ({ default: { render: () => null } }));
 
 vi.mock("~/composables/api", () => ({
-  useUserApi: () => ({ recipes: { updateOne: mocks.updateOne } }),
+  useUserApi: () => ({ recipes: { getOne: mocks.getOne, updateOne: mocks.updateOne } }),
 }));
 vi.mock("~/composables/use-logged-in-state", () => ({
   useLoggedInState: () => ({ isOwnGroup: ref(true) }),
@@ -47,13 +47,17 @@ interface RecipePageInstance {
   toggleIsParsing: (value: boolean) => void;
   saveParsedIngredients: (ingredients: NoUndefinedField<RecipeIngredient[]>) => Promise<void>;
   saveRecipe: () => Promise<void>;
+  conflictDialog: boolean;
+  answerConflict: (answer: "overwrite" | "reload" | "cancel") => void;
+  isEditMode: boolean;
 }
 
-describe("RecipePage parsing navigation", () => {
+describe("RecipePage saving", () => {
   let wrapper: VueWrapper | undefined;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.getOne.mockResolvedValue({ data: null, error: null });
     vi.stubGlobal("useDisplay", () => ({ smAndUp: ref(true) }));
     vi.stubGlobal("useMealieAuth", () => ({ user: ref({ groupSlug: "home" }) }));
     vi.stubGlobal("onBeforeRouteLeave", vi.fn());
@@ -131,5 +135,48 @@ describe("RecipePage parsing navigation", () => {
 
     expect(replace).toHaveBeenCalledOnce();
     expect(route.query).toEqual({ edit: "true", parse: undefined });
+  });
+
+  async function saveWithConflict(latest: Partial<Recipe> = {}) {
+    const mounted = await mountPage();
+    const { page } = mounted;
+    page.recipe.name = "My edit";
+    mocks.getOne.mockResolvedValue({ data: { ...page.recipe, name: "Their edit", updatedAt: "later", ...latest }, error: null });
+    mocks.updateOne.mockResolvedValue({ data: { ...page.recipe }, error: null });
+    const saving = page.saveRecipe();
+    await flushPromises();
+    expect(page.conflictDialog).toBe(true);
+    expect(mocks.updateOne).not.toHaveBeenCalled();
+    return { ...mounted, saving };
+  }
+
+  test("keeps the draft in the editor when the user cancels a conflicting save", async () => {
+    const { page, saving } = await saveWithConflict();
+    page.answerConflict("cancel");
+    await saving;
+
+    expect(mocks.updateOne).not.toHaveBeenCalled();
+    expect(page.recipe.name).toBe("My edit");
+    expect(page.isEditMode).toBe(true);
+    expect(page.conflictDialog).toBe(false);
+  });
+
+  test("shows the newer recipe without a save when the user reloads", async () => {
+    const { page, saving } = await saveWithConflict();
+    page.answerConflict("reload");
+    await saving;
+
+    expect(mocks.updateOne).not.toHaveBeenCalled();
+    expect(page.recipe.name).toBe("Their edit");
+    expect(page.isEditMode).toBe(false);
+  });
+
+  test("saves the draft to the current slug when the user overwrites a renamed recipe", async () => {
+    const { page, saving } = await saveWithConflict({ slug: "renamed" });
+    page.answerConflict("overwrite");
+    await saving;
+
+    expect(mocks.updateOne).toHaveBeenCalledExactlyOnceWith("renamed", expect.objectContaining({ name: "My edit" }));
+    expect(page.isEditMode).toBe(false);
   });
 });

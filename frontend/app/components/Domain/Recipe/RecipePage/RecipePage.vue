@@ -14,6 +14,31 @@
         {{ $t("general.discard-changes-description") }}
       </v-card-text>
     </BaseDialog>
+    <BaseDialog
+      v-model="conflictDialog"
+      bottom-sheet
+      :title="$t('recipe.recipe-changed')"
+      color="warning"
+      :icon="$globals.icons.alertCircle"
+      can-submit
+      disable-submit-on-enter
+      :submit-icon="$globals.icons.save"
+      :submit-text="$t('general.overwrite')"
+      @submit="answerConflict('overwrite')"
+      @close="answerConflict('cancel')"
+    >
+      <v-card-text>
+        {{ $t("recipe.recipe-changed-description") }}
+      </v-card-text>
+      <template #custom-card-action>
+        <v-btn
+          variant="text"
+          @click="answerConflict('reload')"
+        >
+          {{ $t("general.reload") }}
+        </v-btn>
+      </template>
+    </BaseDialog>
     <RecipePageParseDialog
       :model-value="isParsing"
       :ingredients="recipe.recipeIngredient"
@@ -250,6 +275,7 @@ import {
   PageMode,
   usePageState,
 } from "~/composables/recipe-page/shared-state";
+import { wouldOverwriteChanges } from "~/composables/recipe-page/recipe-conflict";
 import { useCookModeQuery, type BooleanString } from "~/composables/recipe-page/use-cook-mode-query";
 import type { NoUndefinedField } from "~/lib/api/types/non-generated";
 import type { RecipeOut, CategoryOut, RecipeIngredient, RecipeStep, TagOut, ToolOut } from "~/lib/api/types/recipe";
@@ -493,23 +519,59 @@ async function validateForms(): Promise<boolean> {
   return false;
 }
 
+type ConflictAnswer = "overwrite" | "reload" | "cancel";
+
+const conflictDialog = ref(false);
+let resolveConflict: ((answer: ConflictAnswer) => void) | undefined;
+
+function askAboutConflict(): Promise<ConflictAnswer> {
+  conflictDialog.value = true;
+  return new Promise(resolve => resolveConflict = resolve);
+}
+
+function answerConflict(answer: ConflictAnswer) {
+  // closing the dialog also answers "cancel", which has no effect after the first answer
+  resolveConflict?.(answer);
+  conflictDialog.value = false;
+}
+
+function showSavedRecipe(saved: RecipeOut) {
+  if (saved.slug !== route.params.slug) {
+    isNavigatingAfterRename.value = true;
+  }
+  setMode(PageMode.VIEW);
+  recipe.value = saved;
+  originalRecipe.value = deepCopy(saved);
+  if (saved.slug !== route.params.slug) {
+    router.replace(`/g/${groupSlug.value}/r/` + saved.slug);
+  }
+}
+
 async function saveRecipe() {
   if (isEditForm.value && !(await validateForms())) {
     return;
   }
-  const { data, error } = await api.recipes.updateOne(route.params.slug as string, recipe.value);
-  if (!error) {
-    if (data?.slug && data.slug !== route.params.slug) {
-      isNavigatingAfterRename.value = true;
+
+  // the id still finds the recipe if someone else renamed it
+  const { data: latest } = await api.recipes.getOne(recipe.value.id);
+  if (latest && originalRecipe.value && wouldOverwriteChanges(originalRecipe.value, recipe.value, latest)) {
+    const answer = await askAboutConflict();
+    if (answer === "reload") {
+      showSavedRecipe(latest);
+      return;
     }
-    setMode(PageMode.VIEW);
+    if (answer === "cancel") {
+      // the parser can save from view mode, where the user would not see the unsaved edits
+      if (!isEditMode.value) {
+        setMode(PageMode.EDIT);
+      }
+      return;
+    }
   }
+
+  const { data } = await api.recipes.updateOne(latest?.slug ?? route.params.slug as string, recipe.value);
   if (data) {
-    recipe.value = data;
-    originalRecipe.value = deepCopy(recipe.value);
-    if (data.slug !== route.params.slug) {
-      router.replace(`/g/${groupSlug.value}/r/` + data.slug);
-    }
+    showSavedRecipe(data);
   }
 }
 
