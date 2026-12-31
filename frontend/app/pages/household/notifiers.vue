@@ -185,6 +185,7 @@
 
 <script setup lang="ts">
 import { useUserApi } from "~/composables/api";
+import { alert } from "~/composables/use-toast";
 import { useAsyncKey } from "~/composables/use-utils";
 import type { GroupEventNotifierCreate, GroupEventNotifierOut } from "~/lib/api/types/household";
 
@@ -253,7 +254,12 @@ async function saveNotifier(notifier: GroupEventNotifierOut) {
   refreshNotifiers();
 }
 
-async function testNotifier(notifier: GroupEventNotifierOut) {
+async function testNotifier(notifier: GroupEventNotifierOut & { appriseUrl?: string | null }) {
+  // the server tests the saved URL, and never returns it, so any text here is a new URL
+  if (notifier.appriseUrl) {
+    alert.warning(i18n.t("events.save-url-before-test"));
+    return;
+  }
   await api.groupEventNotifier.test(notifier.id);
 }
 
