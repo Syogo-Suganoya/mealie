@@ -45,6 +45,7 @@
     "new-notification-form-description": "Mealie uses the Apprise library to generate notifications. They offer many options for services to use for notifications. Refer to their wiki for a comprehensive guide on how to create the URL for your service. If available, selecting the type of your notification may include extra features.",
     "something-went-wrong": "Something Went Wrong!",
     "test-message-sent": "Test Message Sent",
+    "save-url-before-test": "Save the new URL before you send a test message.",
     "message-sent": "Message Sent",
     "new-notification": "New Notification",
     "event-notifiers": "Event Notifiers",

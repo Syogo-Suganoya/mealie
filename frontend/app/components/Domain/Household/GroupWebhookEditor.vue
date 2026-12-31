@@ -44,7 +44,7 @@
         ]"
         @delete="$emit('delete', webhookCopy.id)"
         @save="handleSave"
-        @test="$emit('test', webhookCopy.id)"
+        @test="handleTest"
       />
     </v-card-actions>
   </div>
@@ -53,6 +53,7 @@
 <script setup lang="ts">
 import type { WebhookOut } from "~/lib/api/types/household";
 import { timeLocalToUTC, timeUTCToLocal } from "~/composables/use-group-webhooks";
+import { alert } from "~/composables/use-toast";
 
 const props = defineProps<{
   webhook: WebhookOut;
@@ -83,6 +84,15 @@ const webhookCopy = ref({ ...props.webhook });
 function handleSave() {
   webhookCopy.value.scheduledTime = itemLocal.value;
   emit("save", webhookCopy.value);
+}
+
+function handleTest() {
+  // the server tests the saved URL
+  if (webhookCopy.value.url !== props.webhook.url) {
+    alert.warning(i18n.t("events.save-url-before-test"));
+    return;
+  }
+  emit("test", webhookCopy.value.id);
 }
 
 // Set page title using useSeoMeta
