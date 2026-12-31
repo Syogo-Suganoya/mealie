@@ -10,7 +10,7 @@ from mealie.services.household_services.household_service import HouseholdServic
 
 from ._migration_base import BaseMigrator
 from .utils.migration_alias import MigrationAlias
-from .utils.migration_helpers import extract_zip, import_image, safe_local_path
+from .utils.migration_helpers import extract_zip, safe_local_path
 
 
 def parse_recipe_tags(tags: list) -> list[str]:
@@ -122,4 +122,4 @@ class CopyMeThatMigrator(BaseMigrator):
                     except StopIteration:
                         continue
 
-                    import_image(recipe.image, recipe_id, extraction_root=source_dir)
+                    self.import_image(slug, recipe.image, recipe_id, extraction_root=source_dir)

@@ -534,10 +534,11 @@ def test_cookn_reimport_attaches_image_to_renamed_duplicate(
     ("typ", "archive", "slug"),
     [
         (SupportedMigrations.nextcloud, test_data.migrations_nextcloud, "air-fryer-shrimp"),
+        (SupportedMigrations.copymethat, test_data.migrations_copymethat, "spam-zoodles"),
         (SupportedMigrations.myrecipebox, test_data.migrations_myrecipebox, "beef-cheese-piroshki"),
         (SupportedMigrations.plantoeat, test_data.migrations_plantoeat, "test-recipe"),
     ],
-    ids=["nextcloud", "myrecipebox", "plantoeat"],
+    ids=["nextcloud", "copymethat", "myrecipebox", "plantoeat"],
 )
 def test_reimport_attaches_image_to_renamed_duplicate(
     api_client: TestClient,
