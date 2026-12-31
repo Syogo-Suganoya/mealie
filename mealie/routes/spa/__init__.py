@@ -31,13 +31,20 @@ class MetaTag:
 
 class SPAStaticFiles(StaticFiles):
     async def get_response(self, path: str, scope):
+        is_build_asset = path.startswith("_nuxt/")
+
         try:
             response = await super().get_response(path, scope)
         except HTTPException as ex:
-            if ex.status_code == 404:
+            if ex.status_code == 404 and not is_build_asset:
                 response = await super().get_response("index.html", scope)
             else:
                 raise ex
+
+        # A missing build asset is not a client-side route. If it got the SPA shell and the cache header below,
+        # browsers would keep HTML in place of the script for a year.
+        if is_build_asset and response.status_code == 404:
+            return Response(status_code=404, headers={"Cache-Control": "no-store"})
 
         # StaticFiles(html=True) redirects directory URLs without a trailing slash (e.g. /login -> /login/)
         # to an absolute URL built from the request's Host header. That breaks behind reverse proxies that
@@ -57,7 +64,7 @@ class SPAStaticFiles(StaticFiles):
         # Hashed assets (_nuxt/*) are safe to cache forever since new builds produce new filenames.
         # HTML must revalidate so browsers always fetch the correct bundle references after a
         # container rebuild (prevents blank white page from stale index.html in HA iframes, etc).
-        if path.startswith("_nuxt/"):
+        if is_build_asset:
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         elif path == "." or response.media_type == "text/html":
             response.headers["Cache-Control"] = "no-cache"

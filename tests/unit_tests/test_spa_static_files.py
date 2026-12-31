@@ -119,3 +119,36 @@ async def test_directory_redirect_is_not_protocol_relative(spa_dir_with_login):
 
     assert response.status_code == 307
     assert response.headers["location"] == "/login/"
+
+
+@pytest.fixture()
+def spa_dir_with_asset(spa_dir):
+    """SPA build output with one hashed build asset."""
+    (spa_dir / "_nuxt").mkdir()
+    (spa_dir / "_nuxt" / "entry.js").write_text("export default {}")
+    return spa_dir
+
+
+@pytest.mark.asyncio
+async def test_build_asset_is_immutable(spa_dir_with_asset):
+    """Hashed build assets keep the long cache lifetime."""
+    spa = SPAStaticFiles(directory=str(spa_dir_with_asset), html=True)
+    response = await spa.get_response("_nuxt/entry.js", _SCOPE)
+
+    assert response.status_code == 200
+    assert "immutable" in response.headers["cache-control"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["_nuxt/removed.js", "_nuxt/builds/meta/removed.json"])
+async def test_missing_build_asset_is_an_uncached_404(spa_dir_with_asset, path):
+    """A missing build asset must not return the SPA shell, and browsers must not store the response.
+
+    Regression test for #6510: a cached HTML response made each later import of the script fail.
+    """
+    spa = SPAStaticFiles(directory=str(spa_dir_with_asset), html=True)
+    response = await spa.get_response(path, _SCOPE)
+
+    assert response.status_code == 404
+    assert response.media_type != "text/html"
+    assert response.headers["cache-control"] == "no-store"
